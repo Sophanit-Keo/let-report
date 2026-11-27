@@ -18,24 +18,29 @@
   "maskableIconUrl": "https://let-report.vercel.app/icons/icon-maskable-512.png",
   "monochromeIconUrl": "https://let-report.vercel.app/icons/badge-96.png",
   "splashScreenFadeOutDuration": 300,
-  "signingKey": { "path": "./let-report-upload.jks", "alias": "letreport" },
-  "appVersionName": "1.0.0",
+  "signingKey": {
+    "path": "./let-report-upload.jks",
+    "alias": "letreport"
+  },
   "appVersionCode": 1,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://let-report.vercel.app/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
-  "alphaDependencies": { "enabled": false },
+  "alphaDependencies": {
+    "enabled": false
+  },
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
   "fullScopeUrl": "https://let-report.vercel.app/",
-  "minSdkVersion": 21,
+  "minSdkVersion": 24,
   "fingerprints": [],
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
   "protocolHandlers": [],
   "fileHandlers": [],
-  "displayOverride": []
+  "displayOverride": [],
+  "appVersion": "1.0.0"
 }

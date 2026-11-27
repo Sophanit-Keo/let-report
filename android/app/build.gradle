@@ -55,10 +55,10 @@ android {
     namespace "app.vercel.let_report"
     defaultConfig {
         applicationId "app.vercel.let_report"
-        minSdkVersion 21
+        minSdkVersion 24
         targetSdkVersion 36
         versionCode 1
-        versionName ""
+        versionName "1.0.0"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name

@@ -8,8 +8,8 @@ It was generated with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewra
 |---|---|
 | Package name (permanent on Google Play) | `app.vercel.let_report` |
 | Opens | `https://let-report.vercel.app/` |
-| Version | `appVersionName` 1.0.0, `appVersionCode` 1 (in `twa-manifest.json`) |
-| Android | 5.0 (API 21) and up; targets API 36 |
+| Version | `appVersion` 1.0.0, `appVersionCode` 1 (in `twa-manifest.json`) |
+| Android | 7.0 (API 24) and up; targets API 36 |
 | Signing key | `let-report-upload.jks`, alias `letreport` — **not in this repository** |
 
 ## The signing key
@@ -43,7 +43,7 @@ It asks for the key's password, then writes:
 - `app-release-bundle.aab`: the file to upload to Google Play;
 - `app-release-signed.apk`: for installing straight on a phone to test (`adb install app-release-signed.apk`, or copy it to the phone and open it).
 
-To release a new version, raise `appVersionCode` (and `appVersionName`) in `twa-manifest.json`, run `npx @bubblewrap/cli@1.28.0 update`, then build. After editing `twa-manifest.json` for anything else (colours, icons, name), run `update` before `build` as well.
+To release a new version, raise `appVersionCode` (and `appVersion`, the name people see) in `twa-manifest.json`, run `npx @bubblewrap/cli@1.28.0 update`, then build. After editing `twa-manifest.json` for anything else (colours, icons, name), run `update` before `build` as well.
 
 ## Publish on Google Play (first time)
 
