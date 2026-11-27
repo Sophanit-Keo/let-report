@@ -1,0 +1,16 @@
+# The signing key and its passwords never go into the repository (see README.md here).
+*.jks
+*.keystore
+.storepass
+# Build outputs and local tool state.
+*.apk
+*.aab
+*.idsig
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+# bubblewrap build writes a copy here; the one the site serves is web/public/.well-known/assetlinks.json
+/assetlinks.json

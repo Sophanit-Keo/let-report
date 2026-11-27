@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.let_report",
+      "sha256_cert_fingerprints": [
+        "27:6A:D4:FD:D0:D5:6A:55:B7:A5:73:03:A9:1C:9C:5C:54:E6:DD:B6:93:CE:87:D2:48:F7:64:7E:F2:76:02:05"
+      ]
+    }
+  }
+]
