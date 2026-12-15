@@ -109,7 +109,7 @@ export const chatMethods = {
     const have = this.state.photoUrls;
     const need = [...new Set(paths.filter(p => p && !have[p]))];
     if (!need.length) return;
-    try { const urls = await repo.photoUrls(need); this.setState(s => ({ photoUrls: { ...s.photoUrls, ...urls } })); } catch (e) { /* next time */ }
+    try { const urls = await repo.photoUrls(need); this.photoLinksMade(); this.setState(s => ({ photoUrls: { ...s.photoUrls, ...urls } })); } catch (e) { /* next time */ }
   },
 
   // ───── Chat ─────

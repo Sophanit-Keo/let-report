@@ -11,13 +11,14 @@ import { repo } from '../api/repo.js';
 import { nowIso, isDue, addDaysIso, stampLabel, toLocalInput, fromLocalInput } from '../utils/time.js';
 import { toSmallJpeg } from '../utils/image.js';
 import { dueLabel } from '../data/constants.js';
-import { loadPrefs, savePrefs } from './storage.js';
+import { loadPrefs, savePrefs, loadCache, saveCache, clearCache } from './storage.js';
 import { buildViewModel } from './viewModel.js';
 import { chatState, chatMethods } from './chat.js';
 import { pushState, pushMethods } from './push.js';
 import { tourState, tourMethods } from './tour.js';
 
 const REFRESH_MS = 15000;
+const PHOTO_LINK_MS = 5 * 3600000;   // photo links are signed for 6 h: reuse saved ones for up to 5 h
 const AVATARS = { Sokha: 'images/avatars/sokha.png', Vina: 'images/avatars/vina.png', Dara: 'images/avatars/dara.png', Chanthy: MGR_AV };
 // Deliberate exception: the colours are drawn into the avatar image itself (like a photo), so they stay the same in both themes.
 const COLORS = ['#0F2D58', '#1F74D0', '#1E8449', '#8A5300', '#B42318', '#155AA3'];
@@ -41,6 +42,11 @@ export const startOk = iso => !!iso && Date.parse(iso) <= Date.now() + 5 * 60000
 // A lot ends after it started, and not in the future.
 export const endOk = (iso, start) => startOk(iso) && (!start || Date.parse(iso) > Date.parse(start));
 const withDue = r => (r.holdCheck && r.holdCheck.status === 'scheduled' && isDue(r.holdCheck.dueAt) ? { ...r, holdCheck: { ...r.holdCheck, status: 'due', due: 'Today' } } : r);
+
+// Today's date on this device, for the daily checklist.
+const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+// Signed photo links only: not the local copies of photos just taken (big, and only for this visit).
+const onlyLinks = urls => { const out = {}; Object.entries(urls || {}).forEach(([k, v]) => { if (v && !/^data:/.test(v)) out[k] = v; }); return out; };
 
 export class AppController extends React.Component {
   state = {
@@ -74,7 +80,7 @@ export class AppController extends React.Component {
     this._offAuth = auth.onChange(session => {
       const who = session && session.user && session.user.id;
       if (this._chatFor && this._chatFor !== who) this.stopLive();   // signed out, or someone else signed in
-      this.setState({ session }); if (!session) this.setState({ profiles: [], reports: [], notes: [], screen: 'home', sheet: null });
+      this.setState({ session }); if (!session) { clearCache(); this._fromCache = false; this.setState({ profiles: [], reports: [], notes: [], screen: 'home', sheet: null }); }
     });
     // With the live connection up, a full reload every minute is enough; otherwise every 15 s.
     this._tick = 0;
@@ -84,7 +90,7 @@ export class AppController extends React.Component {
       if (!this.state.live || this._tick % 4 === 0) this.refresh();
     }, REFRESH_MS);
     document.documentElement.lang = this.lang();
-    if (this.state.session) this.refresh(true); else this.setState({ booting: false });
+    if (this.state.session) { this.showSaved(); this.refresh(true); } else this.setState({ booting: false });
   }
   componentWillUnmount() {
     clearInterval(this._poll); clearTimeout(this._tt);
@@ -122,29 +128,65 @@ export class AppController extends React.Component {
       if (d.lines) { const pl = this._pendingLines || {}; next.lines = d.lines.map(l => (pl[l.id] ? { ...l, ...pl[l.id] } : l)); }
       if (d.lots) { next.lots = d.lots; next.lotsReady = d.lotsReady; }
       if ('plan' in d) { next.plan = d.plan || this.state.plan; next.planReady = !!d.plan; }
-      this.setState(next);
+      this.setState(next, this.saveForNextTime);
       if (this.state.sheet === 'lot' && this.state.lotId) this.reloadLot(this.state.lotId);
-      if (next.reports) this.loadPhotos(next.reports);
+      const renewed = full && this.renewOldPhotoLinks();
+      if (next.reports) this.loadPhotos(next.reports, renewed);
       if (!full) return;   // a live update: chat has its own live feed, push is set up already
       this.syncChat();
       if (this._pushFor !== this.myId()) { this._pushFor = this.myId(); this.initPush(); }
       // after the new data is on screen: open a notification's link, or the guide for new people
       this.setState(null, () => { if (this._link) { const l = this._link; this._link = null; this.openLink(l); } else this.maybeStartTour(); });
     } catch (e) {
-      this.setState({ booting: false, loadError: first ? e.message : null });
-      if (!first && e.code !== 'offline') this.toast(e.message);
+      // With the saved copy on screen, a failed first load only shows a message (e.g. offline), not the error page.
+      const onSaved = first && this._fromCache;
+      this.setState({ booting: false, loadError: first && !onSaved ? e.message : null });
+      if ((!first || onSaved) && e.code !== 'offline') this.toast(e.message);
     } finally {
       this._loading = false;
       if (this._again) { this._again = false; this._queued = null; this.refresh(true); }
       else if (this._queued) { const q = this._queued; this._queued = null; this.refresh(false, q === true ? undefined : q); }
     }
   }
-  async loadPhotos(reports) {
-    const have = this.state.photoUrls;
+  // ───── Saved copy (./storage.js): open instantly with the last data, then load the live data ─────
+  showSaved() {
+    const id = this.myId(), c = loadCache(id);
+    if (!c) return;
+    const read = {}; (c.readIds || []).forEach(k => { read[k] = true; });
+    const checks = []; if (c.day === dayKey()) (c.ticks || []).forEach(i => { checks[i] = true; });
+    const photoUrls = c.photoAt && Date.now() - c.photoAt < PHOTO_LINK_MS ? c.photoUrls || {} : {};
+    this._fromCache = true; this._photoAt = c.photoAt;
+    this.setState({ profiles: c.profiles || [], reports: (c.reports || []).map(withDue), notes: c.notes || [], read, checks, lines: c.lines || [],
+      lots: c.lots || [], lotsReady: c.lotsReady !== false, plan: c.plan || null, planReady: !!c.plan, photoUrls, booting: false });
+  }
+  saveForNextTime = () => {
+    const s = this.state, id = this.myId();
+    if (!id || !s.session) return;
+    saveCache(id, {
+      profiles: s.profiles, notes: s.notes, lines: s.lines, lots: s.lots, lotsReady: s.lotsReady, plan: s.plan,
+      reports: s.reports.map(({ photoUrl, ...r }) => r),   // not the local copy of a photo still being sent
+      readIds: Object.keys(s.read).filter(k => s.read[k]),
+      ticks: s.checks.map((on, i) => (on ? i : -1)).filter(i => i >= 0), day: dayKey(),
+      photoUrls: this._photoAt ? onlyLinks(s.photoUrls) : {}, photoAt: this._photoAt || null,
+    });
+  };
+  // Photo links expire after 6 h. `_photoAt` is when the oldest link we hold was made: once it is
+  // 5 h old, drop them all and ask for new ones (also for chat and comment photos).
+  photoLinksMade() { if (!this._photoAt) this._photoAt = Date.now(); }
+  renewOldPhotoLinks() {
+    if (!this._photoAt || Date.now() - this._photoAt < PHOTO_LINK_MS) return false;
+    this._photoAt = null;
+    const keep = {}; Object.entries(this.state.photoUrls).forEach(([k, v]) => { if (/^data:/.test(v)) keep[k] = v; });
+    this.setState({ photoUrls: keep });
+    this.setState(null, () => this.loadPhotoPaths([...(this.state.messages || []), ...(this.state.comments || [])].map(x => x.photoPath)));
+    return true;
+  }
+  async loadPhotos(reports, renewed) {
+    const have = renewed ? {} : this.state.photoUrls;
     const paths = [];
     reports.forEach(r => { if (r.photoPath && !have[r.photoPath]) paths.push(r.photoPath); });
     if (!paths.length) return;
-    try { const urls = await repo.photoUrls(paths); this.setState(s => ({ photoUrls: { ...s.photoUrls, ...urls } })); } catch (e) { /* photos load next time */ }
+    try { const urls = await repo.photoUrls(paths); this.photoLinksMade(); this.setState(s => ({ photoUrls: { ...s.photoUrls, ...urls } }), this.saveForNextTime); } catch (e) { /* photos load next time */ }
   }
 
   toast(text) { clearTimeout(this._tt); this.setState({ toast: text }); this._tt = setTimeout(() => this.setState({ toast: null }), 4000); }
