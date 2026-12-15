@@ -12,6 +12,8 @@ const LIVE_TABLES = ['messages', 'report_comments', 'reports', 'notifications', 
 // Tables from later database updates: only watched once the database has them, so a missing one
 // cannot break the live connection for chat and everything else.
 const LOT_TABLES = ['line_lots'], PLAN_TABLES = ['lot_events', 'lot_log', 'factory_settings'];
+// Which part of repo.loadAll to reload when a live table changes (null: only the open lot's details).
+const LIVE_PARTS = { reports: 'reports', notifications: 'notes', production_lines: 'lines', line_lots: 'lots', factory_settings: 'plan', lot_events: null, lot_log: null };
 // Times come from the database ("…+00:00") and from this device ("…Z"): compare them as dates.
 const ms = iso => Date.parse(iso) || 0;
 const byTime = (a, b) => ms(a.t) - ms(b.t);
@@ -66,9 +68,13 @@ export const chatMethods = {
       if (d.type === 'DELETE') { const id = d.old_record && d.old_record.id; this.setState(s => ({ comments: s.comments.filter(c => c.id !== id) })); return; }
       if (d.record) this.gotComments([rowToComment(d.record)]);
     } else {
-      // a report, alert or line changed somewhere: reload soon (several changes come together)
+      // a report, alert or line changed somewhere: reload just that table soon (several changes come together)
+      const part = LIVE_PARTS[d.table];
+      if (part === undefined) return;
+      if (!part) { if (this.state.sheet === 'lot' && this.state.lotId) this.reloadLot(this.state.lotId); return; }   // lot events / change log
+      this._liveParts = [...new Set([...(this._liveParts || []), part])];
       clearTimeout(this._liveRefresh);
-      this._liveRefresh = setTimeout(() => this.refresh(), 400);
+      this._liveRefresh = setTimeout(() => { const p = this._liveParts; this._liveParts = null; this.refresh(false, p); }, 400);
     }
   },
   // Poll for anything newer (used on every refresh; cheap when there is nothing new).

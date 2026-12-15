@@ -98,23 +98,34 @@ export class AppController extends React.Component {
   }
 
   // ───── Loading ─────
-  async refresh(first) {
+  // `parts` (optional): only these parts of repo.loadAll, e.g. ['reports'] after a live change to one table.
+  async refresh(first, parts) {
     // Use the live session (state may not have caught up right after signing in).
     if (!auth.session()) { if (first) this.setState({ booting: false }); return; }
-    if (this._loading) { if (first) this._again = true; return; }
+    const full = first || !parts;
+    if (this._loading) {
+      if (first) this._again = true;
+      // run once more when this load is done, with everything that was asked for meanwhile
+      else this._queued = full || this._queued === true ? true : [...new Set([...(this._queued || []), ...parts])];
+      return;
+    }
     this._loading = true;
     try {
-      const d = await repo.loadAll();
-      const read = {}; d.readIds.forEach(id => { read[id] = true; });
-      const checks = []; d.ticks.forEach(i => { checks[i] = true; });
+      const d = await repo.loadAll(full ? undefined : parts);
+      const next = { booting: false, loadError: null };
+      if (d.profiles) next.profiles = d.profiles;
+      if (d.notes) next.notes = d.notes;
+      if (d.readIds) { const read = {}; d.readIds.forEach(id => { read[id] = true; }); next.read = read; }
+      if (d.ticks) { const checks = []; d.ticks.forEach(i => { checks[i] = true; }); next.checks = checks; }
       // keep optimistic changes that are still being saved
-      const pending = this._pending || {};
-      const reports = d.reports.map(r => withDue(pending[r.id] || r));
-      const pl = this._pendingLines || {};
-      const lines = d.lines.map(l => (pl[l.id] ? { ...l, ...pl[l.id] } : l));
-      this.setState({ profiles: d.profiles, reports, notes: d.notes, read, checks, lines, lots: d.lots, lotsReady: d.lotsReady, plan: d.plan || this.state.plan, planReady: !!d.plan, booting: false, loadError: null });
+      if (d.reports) { const pending = this._pending || {}; next.reports = d.reports.map(r => withDue(pending[r.id] || r)); }
+      if (d.lines) { const pl = this._pendingLines || {}; next.lines = d.lines.map(l => (pl[l.id] ? { ...l, ...pl[l.id] } : l)); }
+      if (d.lots) { next.lots = d.lots; next.lotsReady = d.lotsReady; }
+      if ('plan' in d) { next.plan = d.plan || this.state.plan; next.planReady = !!d.plan; }
+      this.setState(next);
       if (this.state.sheet === 'lot' && this.state.lotId) this.reloadLot(this.state.lotId);
-      this.loadPhotos(reports);
+      if (next.reports) this.loadPhotos(next.reports);
+      if (!full) return;   // a live update: chat has its own live feed, push is set up already
       this.syncChat();
       if (this._pushFor !== this.myId()) { this._pushFor = this.myId(); this.initPush(); }
       // after the new data is on screen: open a notification's link, or the guide for new people
@@ -124,7 +135,8 @@ export class AppController extends React.Component {
       if (!first && e.code !== 'offline') this.toast(e.message);
     } finally {
       this._loading = false;
-      if (this._again) { this._again = false; this.refresh(true); }
+      if (this._again) { this._again = false; this._queued = null; this.refresh(true); }
+      else if (this._queued) { const q = this._queued; this._queued = null; this.refresh(false, q === true ? undefined : q); }
     }
   }
   async loadPhotos(reports) {

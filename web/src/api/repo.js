@@ -42,31 +42,35 @@ export function diffReport(before, after) {
 }
 
 export const repo = {
-  async loadAll() {
-    const [profiles, reports, notes, reads, ticks, lines, lots, plans] = await Promise.all([
-      db.select('profiles', { order: 'created_at.asc' }),
-      db.select('reports', { order: 'created_at.desc', limit: 500 }),
-      db.select('notifications', { order: 'created_at.desc', limit: 200 }),
-      db.select('notification_reads', { select: 'notification_id' }),
-      db.select('checklist_ticks', { day: 'eq.' + today() }),
-      db.select('production_lines', { order: 'sort.asc,created_at.asc' }),
+  // Everything the app shows, or only some parts of it (`parts`: a list of keys below) when a
+  // live update says just those tables changed — so one edit doesn't re-download all the tables.
+  async loadAll(parts) {
+    const want = k => !parts || parts.includes(k);
+    const q = {
+      profiles: () => db.select('profiles', { order: 'created_at.asc' }),
+      reports: () => db.select('reports', { order: 'created_at.desc', limit: 500 }),
+      notes: () => db.select('notifications', { order: 'created_at.desc', limit: 200 }),
+      reads: () => db.select('notification_reads', { select: 'notification_id' }),
+      ticks: () => db.select('checklist_ticks', { day: 'eq.' + today() }),
+      lines: () => db.select('production_lines', { order: 'sort.asc,created_at.asc' }),
       // Optional: if the lot table is missing (migration not run yet), everything else still loads.
-      db.select('line_lots', { order: 'ended_at.desc.nullsfirst,started_at.desc', limit: 300 }).catch(e => { console.warn('line_lots:', e.message); lotsReady = false; return null; }),
+      lots: () => db.select('line_lots', { order: 'ended_at.desc.nullsfirst,started_at.desc', limit: 300 }).catch(e => { console.warn('line_lots:', e.message); lotsReady = false; return null; }),
       // Optional: the production plan, lot events and change log come with migration 0011.
-      db.select('factory_settings', { id: 'eq.1' }).catch(e => { console.warn('factory_settings:', e.message); return null; }),
-    ]);
-    if (lots) lotsReady = true;
-    return {
-      profiles,
-      reports: reports.map(rowToReport),
-      notes: notes.map(n => ({ key: n.id, id: n.report_id, icon: n.icon, tone: n.tone, text: n.text, t: n.created_at, roles: n.roles || [], userIds: n.user_ids || [], by: n.created_by })),
-      readIds: reads.map(r => r.notification_id),
-      ticks: ticks.map(t => t.item),
-      lines: lines.map(rowToLine),
-      lots: (lots || []).map(rowToLot),
-      lotsReady,
-      plan: plans && plans[0] ? rowToPlan(plans[0]) : null,
+      plan: () => db.select('factory_settings', { id: 'eq.1' }).catch(e => { console.warn('factory_settings:', e.message); return null; }),
     };
+    const keys = Object.keys(q).filter(want);
+    const got = {};
+    (await Promise.all(keys.map(k => q[k]()))).forEach((v, i) => { got[keys[i]] = v; });
+    const out = {};
+    if (want('profiles')) out.profiles = got.profiles;
+    if (want('reports')) out.reports = got.reports.map(rowToReport);
+    if (want('notes')) out.notes = got.notes.map(n => ({ key: n.id, id: n.report_id, icon: n.icon, tone: n.tone, text: n.text, t: n.created_at, roles: n.roles || [], userIds: n.user_ids || [], by: n.created_by }));
+    if (want('reads')) out.readIds = got.reads.map(r => r.notification_id);
+    if (want('ticks')) out.ticks = got.ticks.map(t => t.item);
+    if (want('lines')) out.lines = got.lines.map(rowToLine);
+    if (want('lots')) { if (got.lots) lotsReady = true; out.lots = (got.lots || []).map(rowToLot); out.lotsReady = lotsReady; }
+    if (want('plan')) out.plan = got.plan && got.plan[0] ? rowToPlan(got.plan[0]) : null;
+    return out;
   },
 
   async createReport(report) {

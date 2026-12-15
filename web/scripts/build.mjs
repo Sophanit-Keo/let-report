@@ -45,6 +45,7 @@ const options = {
   minify: !serve,
   sourcemap: serve,
   jsx: 'automatic',
+  charset: 'utf8',              // Khmer text as is, not \uXXXX escapes (about half the size)
   loader: { '.js': 'jsx' },
   // Chrome/Edge/Samsung Internet, Safari on iPhone/iPad (iOS 14.5+), Firefox — about 5 years back
   target: ['chrome87', 'edge88', 'firefox78', 'safari14.1', 'ios14.5'],
